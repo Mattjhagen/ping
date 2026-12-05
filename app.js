@@ -123,7 +123,7 @@ function sendTerminalKey(key, modifier) {
   if (!target) { focusTerminal(); return; }
   const code = key.length === 1 ? "Key" + key.toUpperCase() : key;
   const keyCode = key.length === 1 ? key.toUpperCase().charCodeAt(0) : ({Escape:27,Tab:9}[key] || 0);
-  const options = {key, code, bubbles:true, cancelable:true, ctrlKey:modifier === "ctrl", metaKey:modifier === "meta"};
+  const options = {key, code, bubbles:true, cancelable:true, ctrlKey:modifier === "ctrl", altKey:modifier === "meta"};
   const down = new KeyboardEvent("keydown", options);
   try { Object.defineProperty(down, "keyCode", {get:() => keyCode}); } catch (_) {}
   target.focus();

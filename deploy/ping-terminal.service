@@ -11,7 +11,7 @@ Environment=HOME=/home/matt
 Environment=TMUX_TMPDIR=/var/lib/ping-terminal
 StateDirectory=ping-terminal
 StateDirectoryMode=0700
-ExecStart=/usr/bin/ttyd --port 7682 --interface 127.0.0.1 --base-path /terminal/ --writable --check-origin --auth-header Cf-Access-Authenticated-User-Email --max-clients 8 --client-option fontSize=14 --url-arg /home/matt/ping/deploy/ping-terminal-command
+ExecStart=/usr/bin/ttyd --port 7682 --interface 127.0.0.1 --base-path /terminal/ --writable --check-origin --auth-header Cf-Access-Authenticated-User-Email --max-clients 8 --client-option fontSize=14 --client-option macOptionIsMeta=true --url-arg /home/matt/ping/deploy/ping-terminal-command
 Restart=always
 RestartSec=3
 LimitNOFILE=2048
