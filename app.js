@@ -176,18 +176,101 @@ setInterval(loadTelemetry,POLL_TELEMETRY_MS);
 setInterval(loadSpeedtest,POLL_DATA_MS);
 window.addEventListener("resize",() => drawChart(historyData));
 
+const installButton = $("installButton");
+const installHelp = $("installHelp");
+const installed = window.matchMedia("(display-mode: standalone)").matches || navigator.standalone === true;
+if (installed) installButton.hidden = true;
 window.addEventListener("beforeinstallprompt",(event) => {
   event.preventDefault();
   deferredInstall = event;
-  $("installButton").hidden = false;
 });
-$("installButton").addEventListener("click",async () => {
-  if (!deferredInstall) return;
-  deferredInstall.prompt();
-  await deferredInstall.userChoice;
-  deferredInstall = null;
-  $("installButton").hidden = true;
+window.addEventListener("appinstalled",() => { installButton.hidden = true; });
+installButton.addEventListener("click",async () => {
+  if (deferredInstall) {
+    deferredInstall.prompt();
+    const choice = await deferredInstall.userChoice;
+    deferredInstall = null;
+    if (choice.outcome === "accepted") installButton.hidden = true;
+    return;
+  }
+  const ios = /iphone|ipad|ipod/i.test(navigator.userAgent);
+  $("installInstructions").textContent = ios
+    ? "In Safari, tap Share, then Add to Home Screen. Open Ping from its new home screen icon to enable alerts."
+    : "Open your browser menu and choose Install Ping or Add to Home Screen. On iPhone or iPad, use Safari’s Share menu."
+  installHelp.showModal();
 });
-if ("serviceWorker" in navigator) {
-  navigator.serviceWorker.register("/service-worker.js").catch(() => {});
+function decodeVapidKey(value) {
+  const padded = value + "=".repeat((4 - value.length % 4) % 4);
+  const raw = atob(padded.replace(/-/g,"+").replace(/_/g,"/"));
+  return Uint8Array.from(raw, (char) => char.charCodeAt(0));
 }
+function notifyState(message) {
+  const status = $("notifyStatus");
+  status.textContent = message;
+  status.hidden = false;
+}
+async function syncNotificationButton() {
+  if (!("serviceWorker" in navigator) || !("PushManager" in window)) return;
+  try {
+    const registration = await navigator.serviceWorker.ready;
+    if (await registration.pushManager.getSubscription()) $("notifyButton").textContent = "Disable alerts";
+  } catch (_) {}
+}
+$("notifyButton").addEventListener("click",async () => {
+  const button = $("notifyButton");
+  if (!("serviceWorker" in navigator) || !("PushManager" in window) || !("Notification" in window)) {
+    notifyState("This browser cannot receive push alerts. On iPhone or iPad, install Ping on the Home Screen first.");
+    return;
+  }
+  try {
+    let permission = Notification.permission;
+    if (permission === "default") permission = await Notification.requestPermission();
+    if (permission !== "granted") {
+      notifyState("Notifications are blocked. Allow them for Ping in your browser or device settings, then try again.");
+      return;
+    }
+    const registration = await navigator.serviceWorker.ready;
+    let subscription = await registration.pushManager.getSubscription();
+    if (subscription) {
+      const response = await fetch("/api/push/subscribe", {method:"DELETE",headers:{"Content-Type":"application/json"},body:JSON.stringify({endpoint:subscription.endpoint})});
+      if (!response.ok) throw new Error("Could not disable alerts");
+      await subscription.unsubscribe();
+      button.textContent = "Enable alerts";
+      notifyState("Outage alerts are disabled on this device.");
+      return;
+    }
+    const keyResponse = await fetch("/api/push/public-key", {cache:"no-store"});
+    if (!keyResponse.ok) throw new Error("Push alerts are not configured yet");
+    const {publicKey} = await keyResponse.json();
+    subscription = await registration.pushManager.subscribe({userVisibleOnly:true,applicationServerKey:decodeVapidKey(publicKey)});
+    const response = await fetch("/api/push/subscribe", {method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({subscription})});
+    if (!response.ok) throw new Error("Could not save this device");
+    button.textContent = "Disable alerts";
+    notifyState("Outage alerts are enabled on this device, even when Ping is closed.");
+  } catch (error) {
+    notifyState(error && error.message ? error.message : "Could not enable outage alerts on this device.");
+  }
+});
+async function loadHealth() {
+  try {
+    const response = await fetch("/api/status", {cache:"no-store"});
+    if (!response.ok) throw new Error("status unavailable");
+    const health = await response.json();
+    const box = $("healthAlert");
+    if (!health.issue) { box.hidden = true; return; }
+    box.hidden = false;
+    if (health.issue === "ping_failed") {
+      $("healthTitle").textContent = "Ping target unavailable";
+      $("healthMessage").textContent = "No ping response in 3 consecutive speed tests. Alerts are sent after the third missed check.";
+    } else {
+      $("healthTitle").textContent = "Speedtest stalled";
+      $("healthMessage").textContent = "No successful speedtest in at least 15 minutes.";
+    }
+  } catch (_) {}
+}
+if ("serviceWorker" in navigator) {
+  navigator.serviceWorker.register("/service-worker.js").then(syncNotificationButton).catch(() => {});
+}
+syncNotificationButton();
+loadHealth();
+setInterval(loadHealth,15000);

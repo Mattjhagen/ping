@@ -10,7 +10,11 @@ WorkingDirectory=/home/matt/ping
 Environment=HOME=/home/matt
 Environment=PORT=3044
 Environment=SPEEDTEST_DATA_DIR=/home/matt/R510-Speedtest-Results
-ExecStart=/usr/bin/python3 /home/matt/ping/server.py
+Environment=PING_STATE_DIR=/var/lib/ping-web
+EnvironmentFile=/etc/ping-web.env
+StateDirectory=ping-web
+StateDirectoryMode=0700
+ExecStart=/home/matt/ping/.venv/bin/python /home/matt/ping/server.py
 Restart=always
 RestartSec=3
 NoNewPrivileges=true

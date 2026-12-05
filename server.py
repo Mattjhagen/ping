@@ -4,6 +4,7 @@ import os
 import shutil
 import threading
 import time
+import tempfile
 from datetime import datetime, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -13,6 +14,10 @@ ROOT = Path(__file__).resolve().parent
 DATA = Path(os.environ.get("SPEEDTEST_DATA_DIR", "/home/matt/R510-Speedtest-Results"))
 PORT = int(os.environ.get("PORT", "3044"))
 HISTORY_LIMIT = 288
+STATE_DIR = Path(os.environ.get("PING_STATE_DIR", "/var/lib/ping-web"))
+SUBSCRIPTIONS_PATH = STATE_DIR / "push-subscriptions.json"
+VAPID_PUBLIC_KEY = os.environ.get("VAPID_PUBLIC_KEY", "")
+PUSH_LOCK = threading.Lock()
 STATE_LOCK = threading.Lock()
 PREV_CPU = None
 PREV_NET = None
@@ -143,6 +148,78 @@ def live_telemetry():
     }
 
 
+def load_subscriptions():
+    try:
+        raw = json.loads(SUBSCRIPTIONS_PATH.read_text())
+        return raw if isinstance(raw, dict) else {}
+    except (OSError, json.JSONDecodeError):
+        return {}
+
+
+def save_subscriptions(subscriptions):
+    STATE_DIR.mkdir(parents=True, exist_ok=True)
+    fd, temporary = tempfile.mkstemp(prefix="subscriptions-", dir=STATE_DIR)
+    try:
+        os.fchmod(fd, 0o600)
+        with os.fdopen(fd, "w") as stream:
+            json.dump(subscriptions, stream, separators=(",", ":"))
+            stream.write("\n")
+        os.replace(temporary, SUBSCRIPTIONS_PATH)
+    finally:
+        try:
+            os.unlink(temporary)
+        except FileNotFoundError:
+            pass
+
+
+def parse_timestamp(record):
+    value = record.get("recorded_at") or record.get("timestamp")
+    if not isinstance(value, str):
+        return None
+    try:
+        parsed = datetime.fromisoformat(value.replace("Z", "+00:00"))
+        return parsed if parsed.tzinfo else parsed.replace(tzinfo=timezone.utc)
+    except ValueError:
+        return None
+
+
+def speedtest_status():
+    latest = []
+    path = DATA / "results.jsonl"
+    try:
+        with path.open("rb") as stream:
+            stream.seek(0, os.SEEK_END)
+            end = stream.tell()
+            stream.seek(max(0, end - 65536))
+            for raw in reversed(stream.read().splitlines()):
+                try:
+                    value = json.loads(raw)
+                except (json.JSONDecodeError, TypeError):
+                    continue
+                if isinstance(value, dict):
+                    latest.append(value)
+                    if len(latest) == 3:
+                        break
+    except OSError:
+        pass
+    now = datetime.now(timezone.utc)
+    age = None
+    latest_at = None
+    if latest:
+        parsed = parse_timestamp(latest[0])
+        if parsed:
+            age = max(0, int((now - parsed).total_seconds()))
+            latest_at = parsed.isoformat()
+    failures = 0
+    for record in latest:
+        if record.get("ping") is None:
+            failures += 1
+        else:
+            break
+    issue = "stale" if age is not None and age >= 900 else ("ping_failed" if failures >= 3 else None)
+    return {"issue": issue, "ping_failures": failures, "age_seconds": age, "latest_at": latest_at}
+
+
 class Handler(BaseHTTPRequestHandler):
     server_version = "PingR510"
 
@@ -167,6 +244,17 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_GET(self):
         path = urlsplit(self.path).path
+        if path == "/api/push/public-key":
+            if not VAPID_PUBLIC_KEY:
+                self._send(503, b'{"error":"push alerts are not configured"}', "application/json; charset=utf-8")
+                return
+            body = json.dumps({"publicKey": VAPID_PUBLIC_KEY}, separators=(",", ":")).encode()
+            self._send(200, body, "application/json; charset=utf-8")
+            return
+        if path == "/api/status":
+            body = json.dumps(speedtest_status(), separators=(",", ":")).encode()
+            self._send(200, body, "application/json; charset=utf-8")
+            return
         if path == "/api/telemetry":
             try:
                 body = json.dumps(live_telemetry(), separators=(",", ":")).encode()
@@ -196,10 +284,60 @@ class Handler(BaseHTTPRequestHandler):
             except OSError:
                 self._send(503, b"App asset unavailable", "text/plain; charset=utf-8")
                 return
-            cache = "no-cache" if path in ("/", "/index.html", "/service-worker.js") else "public, max-age=3600"
+            cache = "no-cache" if path in ("/", "/index.html", "/app.css", "/app.js", "/manifest.webmanifest", "/service-worker.js") else "public, max-age=3600"
             self._send(200, body, content_type, cache)
             return
         self._send(404, b"Not found", "text/plain; charset=utf-8")
+
+    def do_POST(self):
+        path = urlsplit(self.path).path
+        if path != "/api/push/subscribe":
+            self._send(404, b"Not found", "text/plain; charset=utf-8")
+            return
+        if self.headers.get("Origin") != "https://ping.mattjhagen.xyz":
+            self._send(403, b'{"error":"invalid origin"}', "application/json; charset=utf-8")
+            return
+        try:
+            length = int(self.headers.get("Content-Length", "0"))
+            if length < 1 or length > 16384:
+                raise ValueError("invalid content length")
+            payload = json.loads(self.rfile.read(length))
+            subscription = payload.get("subscription") if isinstance(payload, dict) else None
+            endpoint = subscription.get("endpoint") if isinstance(subscription, dict) else None
+            keys = subscription.get("keys") if isinstance(subscription, dict) else None
+            if not isinstance(endpoint, str) or not endpoint.startswith("https://") or not isinstance(keys, dict) or not keys.get("p256dh") or not keys.get("auth"):
+                raise ValueError("invalid push subscription")
+        except (ValueError, json.JSONDecodeError, TypeError):
+            self._send(400, b'{"error":"invalid subscription"}', "application/json; charset=utf-8")
+            return
+        with PUSH_LOCK:
+            subscriptions = load_subscriptions()
+            subscriptions[endpoint] = subscription
+            save_subscriptions(subscriptions)
+        self._send(201, b'{"ok":true}', "application/json; charset=utf-8")
+
+    def do_DELETE(self):
+        path = urlsplit(self.path).path
+        if path != "/api/push/subscribe":
+            self._send(404, b"Not found", "text/plain; charset=utf-8")
+            return
+        if self.headers.get("Origin") != "https://ping.mattjhagen.xyz":
+            self._send(403, b'{"error":"invalid origin"}', "application/json; charset=utf-8")
+            return
+        try:
+            length = int(self.headers.get("Content-Length", "0"))
+            payload = json.loads(self.rfile.read(length)) if 0 < length <= 4096 else {}
+            endpoint = payload.get("endpoint") if isinstance(payload, dict) else None
+        except (ValueError, json.JSONDecodeError, TypeError):
+            endpoint = None
+        if not isinstance(endpoint, str) or not endpoint.startswith("https://"):
+            self._send(400, b'{"error":"invalid endpoint"}', "application/json; charset=utf-8")
+            return
+        with PUSH_LOCK:
+            subscriptions = load_subscriptions()
+            subscriptions.pop(endpoint, None)
+            save_subscriptions(subscriptions)
+        self._send(200, b'{"ok":true}', "application/json; charset=utf-8")
 
     def log_message(self, fmt, *args):
         path = urlsplit(self.path).path

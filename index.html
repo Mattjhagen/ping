@@ -24,9 +24,14 @@
       </div>
       <div class="top-actions">
         <span class="secure"><i></i> ACCESS PROTECTED</span>
-        <button id="installButton" class="install" hidden>Add to Home Screen</button>
+        <button id="installButton" class="install">Add to Home Screen</button>
+        <button id="notifyButton" class="install" type="button">Enable alerts</button>
       </div>
     </header>
+    <section id="healthAlert" class="health-alert" role="alert" aria-live="assertive" hidden>
+      <div class="health-mark">!</div><div class="health-copy"><strong id="healthTitle">Connection alert</strong><span id="healthMessage"></span></div>
+    </section>
+    <p id="notifyStatus" class="notify-status" role="status" hidden></p>
 
     <nav class="tabs" aria-label="Main sections">
       <button class="tab active" data-view="consoleView"><span class="tab-icon">›_</span>Console</button>
@@ -77,6 +82,13 @@
     </section>
     <footer><span>R510 / OMAHA</span><span>PRIVATE BY DESIGN · CLOUDFLARE ACCESS</span></footer>
   </main>
+  <dialog id="installHelp" class="install-help">
+    <form method="dialog">
+      <h2>Add Ping to Home Screen</h2>
+      <p id="installInstructions">Use your browser menu to install Ping.</p>
+      <button type="submit" class="install">Got it</button>
+    </form>
+  </dialog>
   <script src="/app.js" defer></script>
 </body>
 </html>

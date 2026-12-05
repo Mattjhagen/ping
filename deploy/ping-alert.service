@@ -1,0 +1,27 @@
+[Unit]
+Description=Ping PWA push notification sender
+After=network-online.target ping-web.service
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+User=matt
+Group=matt
+WorkingDirectory=/home/matt/ping
+Environment=HOME=/home/matt
+Environment=SPEEDTEST_DATA_DIR=/home/matt/R510-Speedtest-Results
+Environment=PING_STATE_DIR=/var/lib/ping-web
+EnvironmentFile=/etc/ping-web.env
+ExecStart=/home/matt/ping/.venv/bin/python /home/matt/ping/notify.py
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=full
+ProtectHome=read-only
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+RestrictSUIDSGID=true
+LockPersonality=true
+MemoryDenyWriteExecute=true
+StateDirectory=ping-web
+StateDirectoryMode=0700
