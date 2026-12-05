@@ -1,7 +1,10 @@
 #!/usr/bin/env python3
 import json
 import os
+import re
+import secrets
 import shutil
+import subprocess
 import threading
 import time
 import tempfile
@@ -244,6 +247,18 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_GET(self):
         path = urlsplit(self.path).path
+        if path == "/api/sessions":
+            result = subprocess.run(
+                ["/usr/bin/tmux", "-L", "pingweb", "list-sessions", "-F", "#S"],
+                capture_output=True, text=True, timeout=3,
+            )
+            sessions = ["main"] + sorted(
+                name for name in result.stdout.splitlines()
+                if re.fullmatch(r"tmp-[a-f0-9]{12}", name)
+            )
+            body = json.dumps({"sessions": list(dict.fromkeys(sessions))}, separators=(",", ":")).encode()
+            self._send(200, body, "application/json; charset=utf-8")
+            return
         if path == "/api/push/public-key":
             if not VAPID_PUBLIC_KEY:
                 self._send(503, b'{"error":"push alerts are not configured"}', "application/json; charset=utf-8")
@@ -291,6 +306,21 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_POST(self):
         path = urlsplit(self.path).path
+        if path == "/api/sessions":
+            if self.headers.get("Origin") != "https://ping.mattjhagen.xyz":
+                self._send(403, b'{"error":"invalid origin"}', "application/json; charset=utf-8")
+                return
+            session = "tmp-" + secrets.token_hex(6)
+            try:
+                subprocess.run(
+                    ["/usr/bin/tmux", "-L", "pingweb", "new-session", "-d", "-s", session, "-c", "/home/matt"],
+                    check=True, capture_output=True, timeout=5,
+                )
+            except (subprocess.CalledProcessError, subprocess.TimeoutExpired, OSError):
+                self._send(503, b'{"error":"could not create session"}', "application/json; charset=utf-8")
+                return
+            self._send(201, json.dumps({"session": session}).encode(), "application/json; charset=utf-8")
+            return
         if path != "/api/push/subscribe":
             self._send(404, b"Not found", "text/plain; charset=utf-8")
             return
@@ -318,6 +348,24 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_DELETE(self):
         path = urlsplit(self.path).path
+        if path.startswith("/api/sessions/"):
+            session = path.removeprefix("/api/sessions/")
+            if not re.fullmatch(r"tmp-[a-f0-9]{12}", session):
+                self._send(400, b'{"error":"invalid session"}', "application/json; charset=utf-8")
+                return
+            if self.headers.get("Origin") != "https://ping.mattjhagen.xyz":
+                self._send(403, b'{"error":"invalid origin"}', "application/json; charset=utf-8")
+                return
+            try:
+                subprocess.run(
+                    ["/usr/bin/tmux", "-L", "pingweb", "kill-session", "-t", session],
+                    check=True, capture_output=True, timeout=5,
+                )
+            except (subprocess.CalledProcessError, subprocess.TimeoutExpired, OSError):
+                self._send(404, b'{"error":"session not found"}', "application/json; charset=utf-8")
+                return
+            self._send(200, b'{"ok":true}', "application/json; charset=utf-8")
+            return
         if path != "/api/push/subscribe":
             self._send(404, b"Not found", "text/plain; charset=utf-8")
             return

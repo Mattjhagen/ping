@@ -1,0 +1,16 @@
+#!/bin/sh
+set -eu
+
+session=main
+for arg in "$@"; do
+  case "$arg" in
+    tmp-[0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f]|arg=tmp-[0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f])
+      session=${arg#arg=}
+      ;;
+  esac
+done
+
+if [ "$session" = main ]; then
+  exec /usr/bin/tmux -L pingweb new-session -A -s main -c /home/matt
+fi
+exec /usr/bin/tmux -L pingweb attach-session -t "$session"

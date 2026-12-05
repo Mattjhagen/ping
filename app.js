@@ -20,10 +20,142 @@ function showView(id) {
 }
 tabs.forEach((tab) => tab.addEventListener("click", () => showView(tab.dataset.view)));
 
-$("reconnect").addEventListener("click", () => {
-  const frame = $("terminal");
-  frame.src = "/terminal/?reconnect=" + Date.now();
+const terminalFrame = $("terminal");
+const sessionTabs = $("sessionTabs");
+let activeSession = "main";
+let armedModifier = null;
+
+function terminalUrl(session) {
+  return session === "main" ? "/terminal/" : "/terminal/?arg=" + encodeURIComponent(session);
+}
+function focusTerminal() {
+  try {
+    const terminalDoc = terminalFrame.contentDocument;
+    const input = terminalDoc && terminalDoc.querySelector(".xterm-helper-textarea");
+    if (input) input.focus();
+    else if (terminalDoc) terminalDoc.body.focus();
+  } catch (_) {}
+}
+function selectSession(session) {
+  activeSession = session;
+  terminalFrame.src = terminalUrl(session);
+  $("activeSessionName").textContent = session === "main" ? "ping" : session.replace(/^tmp-/, "");
+  sessionTabs.querySelectorAll("[data-session]").forEach((tab) => {
+    const selected = tab.dataset.session === session;
+    tab.classList.toggle("active", selected);
+    tab.setAttribute("aria-selected", String(selected));
+  });
+  $("exitSession").hidden = session === "main";
+  try { localStorage.setItem("ping.activeSession", session); } catch (_) {}
+  armedModifier = null;
+  document.querySelectorAll(".modifier-key").forEach((button) => button.setAttribute("aria-pressed", "false"));
+}
+function addSessionTab(session) {
+  if (sessionTabs.querySelector('[data-session="' + session + '"]')) return;
+  const tab = document.createElement("button");
+  tab.className = "session-tab";
+  tab.type = "button";
+  tab.role = "tab";
+  tab.dataset.session = session;
+  tab.setAttribute("aria-selected", "false");
+  tab.textContent = session.replace(/^tmp-/, "");
+  tab.addEventListener("click", () => selectSession(session));
+  sessionTabs.insertBefore(tab, $("newSession"));
+}
+async function loadSessions() {
+  try {
+    const response = await fetch("/api/sessions", {cache:"no-store"});
+    if (!response.ok) return;
+    const {sessions = []} = await response.json();
+    sessions.filter((session) => /^tmp-[a-f0-9]{12}$/.test(session)).forEach(addSessionTab);
+    let requested = new URLSearchParams(location.search).get("session");
+    if (!requested) {
+      try { requested = localStorage.getItem("ping.activeSession"); } catch (_) {}
+    }
+    if (requested && sessions.includes(requested)) selectSession(requested);
+  } catch (_) {}
+}
+$("newSession").addEventListener("click", async () => {
+  const button = $("newSession");
+  button.disabled = true;
+  try {
+    const response = await fetch("/api/sessions", {method:"POST"});
+    if (!response.ok) throw new Error("Could not open a new session");
+    const {session} = await response.json();
+    addSessionTab(session);
+    selectSession(session);
+  } catch (error) {
+    notifyState(error.message || "Could not open a new session.");
+  } finally {
+    button.disabled = false;
+  }
 });
+$("exitSession").addEventListener("click", async () => {
+  if (activeSession === "main" || !window.confirm("Close this tmux session and end its running command? This cannot be undone.")) return;
+  const session = activeSession;
+  try {
+    const response = await fetch("/api/sessions/" + encodeURIComponent(session), {method:"DELETE"});
+    if (!response.ok) throw new Error("Could not close this session");
+    const tab = sessionTabs.querySelector('[data-session="' + session + '"]');
+    if (tab) tab.remove();
+    selectSession("main");
+  } catch (error) {
+    notifyState(error.message || "Could not close this session.");
+  }
+});
+$("reconnect").addEventListener("click", () => {
+  terminalFrame.src = terminalUrl(activeSession) + (activeSession === "main" ? "?reconnect=" + Date.now() : "");
+});
+document.querySelectorAll(".modifier-key").forEach((button) => {
+  button.addEventListener("click", () => {
+    const modifier = button.dataset.modifier;
+    armedModifier = armedModifier === modifier ? null : modifier;
+    document.querySelectorAll(".modifier-key").forEach((item) => item.setAttribute("aria-pressed", String(item.dataset.modifier === armedModifier)));
+    focusTerminal();
+  });
+});
+function terminalInput() {
+  try { return terminalFrame.contentDocument && terminalFrame.contentDocument.querySelector(".xterm-helper-textarea"); }
+  catch (_) { return null; }
+}
+function sendTerminalKey(key, modifier) {
+  const target = terminalInput();
+  if (!target) { focusTerminal(); return; }
+  const code = key.length === 1 ? "Key" + key.toUpperCase() : key;
+  const keyCode = key.length === 1 ? key.toUpperCase().charCodeAt(0) : ({Escape:27,Tab:9}[key] || 0);
+  const options = {key, code, bubbles:true, cancelable:true, ctrlKey:modifier === "ctrl", metaKey:modifier === "meta"};
+  const down = new KeyboardEvent("keydown", options);
+  try { Object.defineProperty(down, "keyCode", {get:() => keyCode}); } catch (_) {}
+  target.focus();
+  target.dispatchEvent(down);
+  const up = new KeyboardEvent("keyup", options);
+  try { Object.defineProperty(up, "keyCode", {get:() => keyCode}); } catch (_) {}
+  target.dispatchEvent(up);
+}
+try {
+  terminalFrame.addEventListener("load", () => {
+    const doc = terminalFrame.contentDocument;
+    if (!doc) return;
+    doc.addEventListener("keydown", (event) => {
+      if (!armedModifier || event.key.length !== 1 || event.ctrlKey || event.metaKey || event.altKey) return;
+      const modifier = armedModifier;
+      armedModifier = null;
+      document.querySelectorAll(".modifier-key").forEach((button) => button.setAttribute("aria-pressed", "false"));
+      event.preventDefault();
+      event.stopImmediatePropagation();
+      sendTerminalKey(event.key, modifier);
+    }, true);
+  });
+} catch (_) {}
+document.querySelectorAll("[data-shortcut]").forEach((button) => {
+  button.addEventListener("click", () => {
+    const shortcut = button.dataset.shortcut;
+    const keys = {"ctrl-c":["c","ctrl"],"ctrl-o":["o","ctrl"],"ctrl-x":["x","ctrl"],escape:["Escape",null],tab:["Tab",null]};
+    const [key, modifier] = keys[shortcut];
+    sendTerminalKey(key, modifier);
+  });
+});
+loadSessions();
 
 function safeNum(value) {
   const n = Number(value);

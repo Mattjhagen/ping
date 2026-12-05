@@ -46,11 +46,26 @@
       <div class="terminal-card">
         <div class="terminal-bar">
           <div class="traffic"><i></i><i></i><i></i></div>
-          <div class="session-name"><span class="live-dot"></span> tmux · ping</div>
+          <div class="session-name"><span class="live-dot"></span> tmux · <span id="activeSessionName">ping</span></div>
           <div class="terminal-mode">R510 / matt</div>
+        </div>
+        <div class="session-tabs" id="sessionTabs" role="tablist" aria-label="Terminal sessions">
+          <button class="session-tab active" type="button" data-session="main" role="tab" aria-selected="true">ping</button>
+          <button id="newSession" class="session-add" type="button">＋ New</button>
         </div>
         <div class="terminal-frame">
           <iframe id="terminal" title="R510 tmux terminal" src="/terminal/" allow="clipboard-read; clipboard-write"></iframe>
+          <div class="terminal-keybar" role="toolbar" aria-label="Terminal keyboard controls">
+            <button class="modifier-key" type="button" data-modifier="ctrl" aria-pressed="false">Ctrl</button>
+            <button class="modifier-key" type="button" data-modifier="meta" aria-pressed="false" aria-label="Command key">⌘</button>
+            <span class="keybar-divider" aria-hidden="true"></span>
+            <button type="button" data-shortcut="ctrl-c">Ctrl+C</button>
+            <button type="button" data-shortcut="ctrl-o">Ctrl+O</button>
+            <button type="button" data-shortcut="ctrl-x">Ctrl+X</button>
+            <button type="button" data-shortcut="escape">Esc</button>
+            <button type="button" data-shortcut="tab">Tab</button>
+          </div>
+          <button id="exitSession" class="session-exit" type="button" hidden>Exit session</button>
         </div>
       </div>
       <div class="session-note"><span>↳</span> Session continues in tmux when you leave or switch devices.</div>

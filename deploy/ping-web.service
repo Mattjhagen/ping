@@ -8,6 +8,7 @@ User=matt
 Group=matt
 WorkingDirectory=/home/matt/ping
 Environment=HOME=/home/matt
+Environment=TMUX_TMPDIR=/var/lib/ping-terminal
 Environment=PORT=3044
 Environment=SPEEDTEST_DATA_DIR=/home/matt/R510-Speedtest-Results
 Environment=PING_STATE_DIR=/var/lib/ping-web
