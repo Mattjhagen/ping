@@ -1,4 +1,4 @@
-const CACHE = "ping-shell-v3";
+const CACHE = "ping-shell-v4";
 const SHELL = ["/","/app.css","/app.js","/manifest.webmanifest","/icons/favicon.svg","/icons/favicon-32.png","/icons/ping-192.png","/icons/ping-512.png"];
 self.addEventListener("install",(event) => {
   event.waitUntil(caches.open(CACHE).then((cache) => cache.addAll(SHELL)).then(() => self.skipWaiting()));
