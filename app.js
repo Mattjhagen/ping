@@ -1,0 +1,193 @@
+const $ = (id) => document.getElementById(id);
+const tabs = Array.from(document.querySelectorAll(".tab"));
+const views = Array.from(document.querySelectorAll(".view"));
+const POLL_DATA_MS = 15000;
+const POLL_TELEMETRY_MS = 3000;
+let deferredInstall = null;
+let historyData = [];
+
+function showView(id) {
+  tabs.forEach((tab) => tab.classList.toggle("active", tab.dataset.view === id));
+  views.forEach((view) => {
+    const active = view.id === id;
+    view.hidden = !active;
+    view.classList.toggle("active", active);
+  });
+  if (id === "telemetryView") {
+    loadSpeedtest();
+    drawChart(historyData);
+  }
+}
+tabs.forEach((tab) => tab.addEventListener("click", () => showView(tab.dataset.view)));
+
+$("reconnect").addEventListener("click", () => {
+  const frame = $("terminal");
+  frame.src = "/terminal/?reconnect=" + Date.now();
+});
+
+function safeNum(value) {
+  const n = Number(value);
+  return Number.isFinite(n) ? n : null;
+}
+function fmtMbps(bits) {
+  const n = safeNum(bits);
+  if (n === null) return "—";
+  const mbps = n / 1e6;
+  return mbps >= 100 ? mbps.toFixed(0) : mbps >= 10 ? mbps.toFixed(1) : mbps.toFixed(2);
+}
+function fmtPing(value) {
+  const ping = safeNum(value);
+  return ping === null || ping < 0 || ping > 10000 ? "—" : ping.toFixed(ping >= 100 ? 0 : 1);
+}
+function stamp(value) {
+  if (!value) return "—";
+  const d = new Date(value);
+  return Number.isNaN(d.getTime()) ? "—" : d.toLocaleString([], {month:"short",day:"numeric",hour:"2-digit",minute:"2-digit"});
+}
+function fmtBytes(value) {
+  const n = Number(value) || 0;
+  if (n >= 1073741824) return (n / 1073741824).toFixed(1) + " GB";
+  if (n >= 1048576) return (n / 1048576).toFixed(0) + " MB";
+  return (n / 1024).toFixed(0) + " KB";
+}
+function fmtRate(value) {
+  const n = Number(value) || 0;
+  if (n >= 1048576) return (n / 1048576).toFixed(1) + " MB/s";
+  if (n >= 1024) return (n / 1024).toFixed(0) + " KB/s";
+  return n.toFixed(0) + " B/s";
+}
+function fmtUptime(value) {
+  let n = Math.max(0, Math.floor(Number(value) || 0));
+  const days = Math.floor(n / 86400);
+  n %= 86400;
+  const hours = Math.floor(n / 3600);
+  const mins = Math.floor((n % 3600) / 60);
+  return days ? days + "d " + hours + "h" : hours ? hours + "h " + mins + "m" : mins + "m";
+}
+function setBar(id, value) {
+  $(id).style.width = Math.max(0, Math.min(100, Number(value) || 0)) + "%";
+}
+
+async function loadTelemetry() {
+  try {
+    const response = await fetch("/api/telemetry", {cache:"no-store"});
+    if (!response.ok) throw new Error("offline");
+    const t = await response.json();
+    $("cpu").textContent = Number(t.cpu_percent).toFixed(1);
+    $("memory").textContent = Number(t.memory_percent).toFixed(1);
+    $("memoryMeta").textContent = fmtBytes(t.memory_used_bytes) + " / " + fmtBytes(t.memory_total_bytes);
+    $("rx").textContent = fmtRate(t.rx_bytes_per_sec);
+    $("tx").textContent = fmtRate(t.tx_bytes_per_sec);
+    $("disk").textContent = Number(t.disk_percent).toFixed(1);
+    $("diskMeta").textContent = fmtBytes(t.disk_used_bytes) + " / " + fmtBytes(t.disk_total_bytes);
+    $("uptime").textContent = fmtUptime(t.uptime_seconds);
+    $("load").textContent = Number(t.load_1m).toFixed(2);
+    setBar("cpuBar", t.cpu_percent);
+    setBar("memoryBar", t.memory_percent);
+    setBar("diskBar", t.disk_percent);
+    $("telemetryUpdated").textContent = "Updated " + stamp(t.sampled_at);
+  } catch (_) {
+    $("telemetryUpdated").textContent = "Telemetry offline";
+  }
+}
+
+async function loadSpeedtest() {
+  try {
+    const pair = await Promise.all([
+      fetch("/api/latest", {cache:"no-store"}),
+      fetch("/api/history", {cache:"no-store"})
+    ]);
+    if (!pair[0].ok) throw new Error("No result yet");
+    const latest = await pair[0].json();
+    historyData = pair[1].ok ? await pair[1].json() : [latest];
+    $("download").textContent = fmtMbps(latest.download);
+    $("upload").textContent = fmtMbps(latest.upload);
+    $("ping").textContent = fmtPing(latest.ping);
+    $("speedWhen").textContent = "Recorded " + stamp(latest.recorded_at || latest.timestamp);
+    const server = latest.server || {};
+    $("server").textContent = [server.name, server.cc].filter(Boolean).join(" · ") || "Test server";
+    $("sampleCount").textContent = historyData.length + " samples";
+    renderHistory(historyData.slice().reverse().slice(0, 5));
+    drawChart(historyData);
+  } catch (_) {
+    $("speedWhen").textContent = "Waiting for first speedtest";
+  }
+}
+function renderHistory(rows) {
+  const root = $("history");
+  root.replaceChildren();
+  rows.forEach((row) => {
+    const card = document.createElement("div");
+    card.className = "run";
+    const date = document.createElement("span");
+    date.className = "run-time";
+    date.textContent = stamp(row.recorded_at || row.timestamp);
+    const values = document.createElement("strong");
+    values.textContent = fmtMbps(row.download) + " / " + fmtMbps(row.upload) + " Mbps";
+    const ping = document.createElement("span");
+    ping.textContent = fmtPing(row.ping) + " ms";
+    card.append(date, values, ping);
+    root.append(card);
+  });
+}
+function drawChart(rows) {
+  if (!$("chart") || !rows.length) return;
+  const canvas = $("chart");
+  const context = canvas.getContext("2d");
+  const ratio = window.devicePixelRatio || 1;
+  const width = canvas.clientWidth || 700;
+  const height = canvas.clientHeight || 190;
+  canvas.width = Math.round(width * ratio);
+  canvas.height = Math.round(height * ratio);
+  context.setTransform(ratio,0,0,ratio,0,0);
+  context.clearRect(0,0,width,height);
+  const down = rows.map((r) => (Number(r.download) || 0) / 1e6);
+  const up = rows.map((r) => (Number(r.upload) || 0) / 1e6);
+  const max = Math.max(1,...down,...up) * 1.15;
+  const left = 30, right = 8, top = 10, bottom = 18;
+  const plotW = width - left - right, plotH = height - top - bottom;
+  context.font = "10px ui-monospace,monospace";
+  context.fillStyle = "#84969b";
+  context.strokeStyle = "rgba(132,150,155,.18)";
+  for (let i=0;i<4;i++) {
+    const y = top + plotH * i / 3;
+    context.beginPath(); context.moveTo(left,y); context.lineTo(left+plotW,y); context.stroke();
+    context.textAlign = "right";
+    context.fillText((max*(1-i/3)).toFixed(0),left-6,y+3);
+  }
+  function series(values,color) {
+    context.strokeStyle=color; context.lineWidth=2; context.beginPath();
+    values.forEach((v,i) => {
+      const x = left + (values.length < 2 ? plotW/2 : plotW*i/(values.length-1));
+      const y = top + plotH - plotH*v/max;
+      if (i===0) context.moveTo(x,y); else context.lineTo(x,y);
+    });
+    context.stroke();
+  }
+  series(down,"#66f2c7"); series(up,"#c9ff78");
+}
+function refresh() {
+  loadTelemetry();
+  loadSpeedtest();
+}
+$("telemetryView").hidden = true;
+refresh();
+setInterval(loadTelemetry,POLL_TELEMETRY_MS);
+setInterval(loadSpeedtest,POLL_DATA_MS);
+window.addEventListener("resize",() => drawChart(historyData));
+
+window.addEventListener("beforeinstallprompt",(event) => {
+  event.preventDefault();
+  deferredInstall = event;
+  $("installButton").hidden = false;
+});
+$("installButton").addEventListener("click",async () => {
+  if (!deferredInstall) return;
+  deferredInstall.prompt();
+  await deferredInstall.userChoice;
+  deferredInstall = null;
+  $("installButton").hidden = true;
+});
+if ("serviceWorker" in navigator) {
+  navigator.serviceWorker.register("/service-worker.js").catch(() => {});
+}

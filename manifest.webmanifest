@@ -1,0 +1,16 @@
+{
+  "id": "/",
+  "name": "Ping · R510 Console",
+  "short_name": "Ping",
+  "description": "Private R510 terminal and live telemetry",
+  "start_url": "/?view=console",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#091116",
+  "theme_color": "#091116",
+  "icons": [
+    {"src":"/icons/ping-192.png","sizes":"192x192","type":"image/png","purpose":"any"},
+    {"src":"/icons/ping-512.png","sizes":"512x512","type":"image/png","purpose":"any maskable"}
+  ]
+}

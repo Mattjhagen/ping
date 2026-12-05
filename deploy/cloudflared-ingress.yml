@@ -1,0 +1,6 @@
+# Add before the ping hostname catch-all. Cloudflare Access should protect this hostname first.
+- hostname: ping.mattjhagen.xyz
+  path: ^/terminal(/.*)?$
+  service: http://127.0.0.1:7682
+- hostname: ping.mattjhagen.xyz
+  service: http://127.0.0.1:3044

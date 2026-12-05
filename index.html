@@ -1,0 +1,82 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#091116">
+  <meta name="description" content="Private R510 terminal and live speedtest telemetry.">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <title>Ping · R510 Console</title>
+  <link rel="manifest" href="/manifest.webmanifest">
+  <link rel="icon" href="/icons/favicon.svg" type="image/svg+xml">
+  <link rel="icon" href="/icons/favicon-32.png" sizes="32x32" type="image/png">
+  <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png">
+  <link rel="stylesheet" href="/app.css">
+</head>
+<body>
+  <main class="shell">
+    <header class="topbar">
+      <div class="brand">
+        <img src="/icons/favicon.svg" alt="" width="38" height="38">
+        <div><div class="brand-name">PING<span>.</span></div><div class="brand-sub">R510 · PRIVATE CONSOLE</div></div>
+      </div>
+      <div class="top-actions">
+        <span class="secure"><i></i> ACCESS PROTECTED</span>
+        <button id="installButton" class="install" hidden>Add to Home Screen</button>
+      </div>
+    </header>
+
+    <nav class="tabs" aria-label="Main sections">
+      <button class="tab active" data-view="consoleView"><span class="tab-icon">›_</span>Console</button>
+      <button class="tab" data-view="telemetryView"><span class="tab-icon">⌁</span>Telemetry</button>
+    </nav>
+
+    <section id="consoleView" class="view active">
+      <div class="view-head">
+        <div><div class="eyebrow">REMOTE SHELL</div><h1>R510 Console</h1></div>
+        <button id="reconnect" class="icon-button" aria-label="Reconnect terminal" title="Reconnect terminal">↻</button>
+      </div>
+      <div class="terminal-card">
+        <div class="terminal-bar">
+          <div class="traffic"><i></i><i></i><i></i></div>
+          <div class="session-name"><span class="live-dot"></span> tmux · ping</div>
+          <div class="terminal-mode">R510 / matt</div>
+        </div>
+        <div class="terminal-frame">
+          <iframe id="terminal" title="R510 tmux terminal" src="/terminal/" allow="clipboard-read; clipboard-write"></iframe>
+        </div>
+      </div>
+      <div class="session-note"><span>↳</span> Session continues in tmux when you leave or switch devices.</div>
+    </section>
+
+    <section id="telemetryView" class="view" hidden>
+      <div class="view-head">
+        <div><div class="eyebrow">LIVE HOST METRICS</div><h1>R510 Telemetry</h1></div>
+        <div id="telemetryUpdated" class="updated">Connecting…</div>
+      </div>
+      <div class="speed-grid">
+        <article class="panel speed"><div class="panel-label">Download</div><div class="big-value"><span id="download">—</span><small>Mbps</small></div><div class="subvalue">Speedtest every five minutes</div></article>
+        <article class="panel speed up"><div class="panel-label">Upload</div><div class="big-value"><span id="upload">—</span><small>Mbps</small></div><div class="subvalue" id="speedWhen">Latest result</div></article>
+        <article class="panel speed ping"><div class="panel-label">Ping</div><div class="big-value"><span id="ping">—</span><small>ms</small></div><div class="subvalue" id="server">Selected test server</div></article>
+      </div>
+      <div class="telemetry-grid">
+        <article class="panel"><div class="panel-label">CPU</div><div class="metric"><span id="cpu">—</span><small>%</small></div><div class="meter"><i id="cpuBar"></i></div><div class="subvalue">System utilization</div></article>
+        <article class="panel"><div class="panel-label">Memory</div><div class="metric"><span id="memory">—</span><small>%</small></div><div class="meter"><i id="memoryBar"></i></div><div class="subvalue" id="memoryMeta">Used / total</div></article>
+        <article class="panel"><div class="panel-label">Network</div><div class="network-line"><span>↓ IN</span><b id="rx">—</b></div><div class="network-line"><span>↑ OUT</span><b id="tx">—</b></div><div class="subvalue">All non-loopback links</div></article>
+        <article class="panel"><div class="panel-label">Root disk</div><div class="metric"><span id="disk">—</span><small>%</small></div><div class="meter"><i id="diskBar"></i></div><div class="subvalue" id="diskMeta">Used / total</div></article>
+        <article class="panel"><div class="panel-label">Uptime</div><div class="metric uptime" id="uptime">—</div><div class="subvalue">1 minute load <b id="load">—</b></div></article>
+      </div>
+      <div class="panel history-panel">
+        <div class="history-heading"><div><div class="panel-label">SPEEDTEST HISTORY</div><h2>Recent runs</h2></div><div id="sampleCount" class="updated">—</div></div>
+        <canvas id="chart" aria-label="Download and upload history chart"></canvas>
+        <div class="history-list" id="history"></div>
+      </div>
+      <p class="privacy-note">Aggregate system metrics only. Process names and command lines stay private on the R510.</p>
+    </section>
+    <footer><span>R510 / OMAHA</span><span>PRIVATE BY DESIGN · CLOUDFLARE ACCESS</span></footer>
+  </main>
+  <script src="/app.js" defer></script>
+</body>
+</html>
